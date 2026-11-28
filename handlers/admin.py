@@ -551,9 +551,10 @@ async def cb_admin_clean_reqs(callback: CallbackQuery):
     if not await is_admin(callback.from_user.id):
         return
     await callback.answer("Tozalash boshlandi...", show_alert=False)
-    async with db.aiosqlite.connect(db.DB_PATH) as database:
-        async with database.execute("SELECT user_id, chat_id FROM join_requests") as cursor:
-            requests = await cursor.fetchall()
+    if hasattr(db, "list_join_requests"):
+        requests = await db.list_join_requests()
+    else:
+        requests = []
 
     cleaned = 0
     for uid, cid in requests:

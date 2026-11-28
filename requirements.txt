@@ -1,4 +1,5 @@
 aiogram
 aiosqlite
+asyncpg
 aiohttp
 python-dotenv
