@@ -24,6 +24,7 @@ SUB_NOT_CONFIRMED_ALERT = (
 )
 SUB_CONFIRMED_ALERT = "✅ Obuna tasdiqlandi!"
 SUB_CONFIRMED_TEXT = "✅ <b>Zo'r!</b> Endi kino kodini yuboring 🍿"
+SUB_CONFIRMED_SENDING_TEXT = "✅ <b>Zo'r!</b> Obuna tasdiqlandi, kino yuborilmoqda... 🎬"
 
 # Movie lookup messages
 MOVIE_NOT_FOUND_TEXT = "😕 Bunday kodli kino topilmadi, kodni qayta tekshiring."

@@ -1,6 +1,6 @@
 import logging
-from aiogram import F, Router
-from aiogram.filters import CommandStart
+from aiogram import Bot, F, Router
+from aiogram.filters import CommandObject, CommandStart
 from aiogram.types import CallbackQuery, ChatJoinRequest, ChatMemberUpdated, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from config import STORAGE_CHAT_ID
 import db
@@ -8,6 +8,9 @@ from services.subscription import check_subscription
 import texts
 
 router = Router()
+
+# Deep-link orqali kelgan va obunani kutayotgan kino kodlari: {user_id: code}
+pending_movie_codes: dict[int, str] = {}
 
 
 def build_subscription_markup(missing_channels: list[dict]) -> InlineKeyboardMarkup:
@@ -20,21 +23,60 @@ def build_subscription_markup(missing_channels: list[dict]) -> InlineKeyboardMar
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
+async def _send_movie_by_code(bot: Bot, chat_id: int, code: str) -> None:
+    """Look up a movie by code and copy it from storage to chat_id."""
+    movie = None
+    if hasattr(db, "get_movie"):
+        movie = await db.get_movie(code)
+
+    if not movie:
+        await bot.send_message(chat_id=chat_id, text=texts.MOVIE_NOT_FOUND_TEXT)
+        return
+
+    # movie can be dict or tuple/list: (id, code, file_id/msg_id, description)
+    if isinstance(movie, dict):
+        msg_id = movie.get("file_id") or movie.get("message_id")
+    else:
+        msg_id = movie[2]
+
+    try:
+        msg_id = int(msg_id)
+    except (ValueError, TypeError):
+        logging.error("Invalid message_id for movie %s: %s", code, msg_id)
+        await bot.send_message(chat_id=chat_id, text=texts.MOVIE_LOAD_ERROR_TEXT)
+        return
+
+    await bot.copy_message(
+        chat_id=chat_id,
+        from_chat_id=STORAGE_CHAT_ID,
+        message_id=msg_id,
+    )
+
+
 @router.message(CommandStart())
-async def cmd_start(message: Message):
+async def cmd_start(message: Message, command: CommandObject):
     try:
         user_id = message.from_user.id
+        code = command.args.strip() if command.args else ""
         missing = await check_subscription(message.bot, user_id)
         if missing:
+            if code:
+                pending_movie_codes[user_id] = code
+            else:
+                pending_movie_codes.pop(user_id, None)
             markup = build_subscription_markup(missing)
             await message.answer(
                 texts.START_SUBSCRIBE_TEXT,
                 reply_markup=markup,
             )
         else:
-            await message.answer(
-                texts.START_WELCOME_TEXT
-            )
+            pending_movie_codes.pop(user_id, None)
+            if code:
+                await _send_movie_by_code(message.bot, message.chat.id, code)
+            else:
+                await message.answer(
+                    texts.START_WELCOME_TEXT
+                )
     except Exception as e:
         logging.exception("/start handler error: %s", e)
         try:
@@ -62,14 +104,24 @@ async def handle_check_sub(callback: CallbackQuery):
                 pass
         else:
             await callback.answer(texts.SUB_CONFIRMED_ALERT)
-            try:
-                await callback.message.edit_text(
-                    texts.SUB_CONFIRMED_TEXT
+            pending_code = pending_movie_codes.pop(user_id, None)
+            if pending_code:
+                try:
+                    await callback.message.edit_text(texts.SUB_CONFIRMED_SENDING_TEXT)
+                except Exception:
+                    pass
+                await _send_movie_by_code(
+                    callback.bot, callback.message.chat.id, pending_code
                 )
-            except Exception:
-                await callback.message.answer(
-                    texts.SUB_CONFIRMED_TEXT
-                )
+            else:
+                try:
+                    await callback.message.edit_text(
+                        texts.SUB_CONFIRMED_TEXT
+                    )
+                except Exception:
+                    await callback.message.answer(
+                        texts.SUB_CONFIRMED_TEXT
+                    )
     except Exception as e:
         logging.exception("check_sub callback error: %s", e)
         try:
@@ -111,32 +163,7 @@ async def handle_movie_code(message: Message):
             return
 
         code = message.text.strip()
-        movie = None
-        if hasattr(db, "get_movie"):
-            movie = await db.get_movie(code)
-
-        if not movie:
-            await message.answer(texts.MOVIE_NOT_FOUND_TEXT)
-            return
-
-        # movie can be dict or tuple/list: (id, code, file_id/msg_id, description)
-        if isinstance(movie, dict):
-            msg_id = movie.get("file_id") or movie.get("message_id")
-        else:
-            msg_id = movie[2]
-
-        try:
-            msg_id = int(msg_id)
-        except (ValueError, TypeError):
-            logging.error("Invalid message_id for movie %s: %s", code, msg_id)
-            await message.answer(texts.MOVIE_LOAD_ERROR_TEXT)
-            return
-
-        await message.bot.copy_message(
-            chat_id=message.chat.id,
-            from_chat_id=STORAGE_CHAT_ID,
-            message_id=msg_id,
-        )
+        await _send_movie_by_code(message.bot, message.chat.id, code)
     except Exception as e:
         logging.exception("handle_movie_code error: %s", e)
         try:
