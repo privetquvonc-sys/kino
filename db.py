@@ -306,6 +306,24 @@ async def delete_movie(code: str) -> bool:
     return getattr(res, "rowcount", 0) > 0
 
 
+async def add_user(telegram_id: int) -> None:
+    """Ensure a user exists in users table without changing admin status."""
+    await _execute(
+        """
+        INSERT INTO users (telegram_id, is_admin)
+        VALUES (?, 0)
+        ON CONFLICT(telegram_id) DO NOTHING
+        """,
+        int(telegram_id),
+    )
+
+
+async def get_all_users() -> list[int]:
+    """Return list of all user telegram IDs from users table."""
+    rows = await _fetchall("SELECT telegram_id FROM users")
+    return [r[0] for r in rows]
+
+
 async def add_admin(telegram_id: int) -> None:
     """Add or promote user as admin in users table."""
     await _execute(

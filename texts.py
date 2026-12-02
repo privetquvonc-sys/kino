@@ -33,3 +33,26 @@ MOVIE_LOAD_ERROR_TEXT = "⚠️ Kino yuklashda xatolik yuz berdi, birozdan keyin
 # Generic error messages
 ERROR_TEXT = "⚠️ Xatolik yuz berdi. Qayta urinib ko'ring."
 ERROR_ALERT_TEXT = "⚠️ Xatolik yuz berdi."
+
+# Admin broadcast messages
+ADMIN_BROADCAST_BTN = "📢 Broadcast"
+BROADCAST_PROMPT_TEXT = (
+    "📢 <b>Broadcast</b>\n\n"
+    "Barcha foydalanuvchilarga yuboriladigan xabarni yuboring "
+    "(matn, rasm yoki video izohi bilan):"
+)
+BROADCAST_UNSUPPORTED_TEXT = (
+    "⚠️ Faqat matn, rasm yoki video (izohli) xabar yuboring:"
+)
+BROADCAST_NO_USERS_TEXT = "ℹ️ Hozircha bazada foydalanuvchilar mavjud emas."
+BROADCAST_CONFIRM_TEXT = (
+    "📤 Ushbu xabarni <b>{count}</b> ta foydalanuvchiga yuborishni tasdiqlaysizmi?"
+)
+BROADCAST_CONFIRM_BTN = "✅ Yuborish"
+BROADCAST_CANCEL_BTN = "❌ Bekor qilish"
+BROADCAST_STARTED_TEXT = "⏳ Xabar foydalanuvchilarga yuborilmoqda..."
+BROADCAST_DONE_TEXT = (
+    "✅ <b>Broadcast yakunlandi!</b>\n\n"
+    "📨 Yuborildi: <b>{sent}</b>\n"
+    "❌ Yuborilmadi: <b>{failed}</b>"
+)

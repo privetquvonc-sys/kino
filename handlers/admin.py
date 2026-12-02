@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import re
 import time
@@ -8,6 +9,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from config import ADMIN_IDS, STORAGE_CHAT_ID
 import db
+import texts
 
 router = Router()
 
@@ -24,6 +26,8 @@ class AdminStates(StatesGroup):
     waiting_edit_new_media = State()      # new media
     waiting_add_admin = State()           # user_id or forwarded message
     waiting_del_admin = State()           # user_id to remove
+    waiting_broadcast_message = State()   # message to broadcast
+    waiting_broadcast_confirm = State()   # confirmation before sending
 
 
 async def is_admin(user_id: int) -> bool:
@@ -45,6 +49,7 @@ def get_admin_main_keyboard() -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text="📢 Kanallar", callback_data="admin_channels")],
         [InlineKeyboardButton(text="🎬 Kino kodlari", callback_data="admin_movies")],
         [InlineKeyboardButton(text="👥 Adminlar", callback_data="admin_users")],
+        [InlineKeyboardButton(text=texts.ADMIN_BROADCAST_BTN, callback_data="admin_broadcast")],
         [InlineKeyboardButton(text="🧹 Eski so‘rovlarni tozalash", callback_data="admin_clean_reqs")],
     ]
     return InlineKeyboardMarkup(inline_keyboard=buttons)
@@ -666,3 +671,118 @@ async def cb_adm_del(callback: CallbackQuery, state: FSMContext):
     await db.remove_admin(target_id)
     await callback.answer(f"Admin ({target_id}) huquqlari olib tashlandi!", show_alert=True)
     await cb_admin_users(callback, state)
+
+
+# ===================== BROADCAST =====================
+
+
+@router.callback_query(F.data == "admin_broadcast")
+async def cb_admin_broadcast(callback: CallbackQuery, state: FSMContext):
+    if not await is_admin(callback.from_user.id):
+        return
+    await state.set_state(AdminStates.waiting_broadcast_message)
+    try:
+        await callback.message.edit_text(
+            texts.BROADCAST_PROMPT_TEXT,
+            reply_markup=get_cancel_keyboard("admin_main"),
+        )
+    except Exception:
+        await callback.message.answer(
+            texts.BROADCAST_PROMPT_TEXT,
+            reply_markup=get_cancel_keyboard("admin_main"),
+        )
+    await callback.answer()
+
+
+@router.message(AdminStates.waiting_broadcast_message)
+async def process_broadcast_message(message: Message, state: FSMContext):
+    if not await is_admin(message.from_user.id):
+        return
+
+    if not (message.text or message.photo or message.video):
+        await message.answer(
+            texts.BROADCAST_UNSUPPORTED_TEXT,
+            reply_markup=get_cancel_keyboard("admin_main"),
+        )
+        return
+
+    users = await db.get_all_users()
+    if not users:
+        await state.clear()
+        await message.answer(
+            texts.BROADCAST_NO_USERS_TEXT,
+            reply_markup=InlineKeyboardMarkup(
+                inline_keyboard=[[InlineKeyboardButton(text="⬅️ Orqaga", callback_data="admin_main")]]
+            ),
+        )
+        return
+
+    await state.update_data(
+        broadcast_chat_id=message.chat.id,
+        broadcast_message_id=message.message_id,
+    )
+    await state.set_state(AdminStates.waiting_broadcast_confirm)
+
+    confirm_markup = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text=texts.BROADCAST_CONFIRM_BTN, callback_data="broadcast_confirm"),
+                InlineKeyboardButton(text=texts.BROADCAST_CANCEL_BTN, callback_data="admin_main"),
+            ]
+        ]
+    )
+    await message.answer(
+        texts.BROADCAST_CONFIRM_TEXT.format(count=len(users)),
+        reply_markup=confirm_markup,
+    )
+
+
+@router.callback_query(AdminStates.waiting_broadcast_confirm, F.data == "broadcast_confirm")
+async def cb_broadcast_confirm(callback: CallbackQuery, state: FSMContext):
+    if not await is_admin(callback.from_user.id):
+        return
+
+    data = await state.get_data()
+    broadcast_chat_id = data.get("broadcast_chat_id")
+    broadcast_message_id = data.get("broadcast_message_id")
+    await state.clear()
+
+    if not broadcast_chat_id or not broadcast_message_id:
+        await callback.answer(texts.ERROR_ALERT_TEXT, show_alert=True)
+        return
+
+    try:
+        await callback.message.edit_text(texts.BROADCAST_STARTED_TEXT)
+    except Exception:
+        pass
+    await callback.answer()
+
+    users = await db.get_all_users()
+    sent = 0
+    failed = 0
+    for uid in users:
+        try:
+            await callback.bot.copy_message(
+                chat_id=uid,
+                from_chat_id=broadcast_chat_id,
+                message_id=broadcast_message_id,
+            )
+            sent += 1
+        except Exception as e:
+            logging.warning("Broadcast failed for user %s: %s", uid, e)
+            failed += 1
+        await asyncio.sleep(0.05)
+
+    back_markup = InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="⬅️ Orqaga", callback_data="admin_main")]]
+    )
+    try:
+        await callback.message.edit_text(
+            texts.BROADCAST_DONE_TEXT.format(sent=sent, failed=failed),
+            reply_markup=back_markup,
+        )
+    except Exception:
+        await callback.message.answer(
+            texts.BROADCAST_DONE_TEXT.format(sent=sent, failed=failed),
+            reply_markup=back_markup,
+        )

@@ -57,6 +57,11 @@ async def _send_movie_by_code(bot: Bot, chat_id: int, code: str) -> None:
 async def cmd_start(message: Message, command: CommandObject):
     try:
         user_id = message.from_user.id
+        if hasattr(db, "add_user"):
+            try:
+                await db.add_user(user_id)
+            except Exception as db_err:
+                logging.exception("add_user error for %s: %s", user_id, db_err)
         code = command.args.strip() if command.args else ""
         missing = await check_subscription(message.bot, user_id)
         if missing:
