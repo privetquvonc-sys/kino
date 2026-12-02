@@ -5,6 +5,7 @@ from aiogram.types import CallbackQuery, ChatJoinRequest, ChatMemberUpdated, Inl
 from config import STORAGE_CHAT_ID
 import db
 from services.subscription import check_subscription
+import texts
 
 router = Router()
 
@@ -14,8 +15,8 @@ def build_subscription_markup(missing_channels: list[dict]) -> InlineKeyboardMar
     for i, ch in enumerate(missing_channels, start=1):
         url = ch.get("invite_link")
         if url:
-            buttons.append([InlineKeyboardButton(text=f"Kanal {i}", url=url)])
-    buttons.append([InlineKeyboardButton(text="Tasdiqlash", callback_data="check_sub")])
+            buttons.append([InlineKeyboardButton(text=texts.CHANNEL_BUTTON_TEXT.format(i=i), url=url)])
+    buttons.append([InlineKeyboardButton(text=texts.CONFIRM_BUTTON_TEXT, callback_data="check_sub")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
@@ -27,17 +28,17 @@ async def cmd_start(message: Message):
         if missing:
             markup = build_subscription_markup(missing)
             await message.answer(
-                "Botdan foydalanish uchun quyidagi kanallarga obuna bo'ling:",
+                texts.START_SUBSCRIBE_TEXT,
                 reply_markup=markup,
             )
         else:
             await message.answer(
-                "Xush kelibsiz! Kino kodini yuboring."
+                texts.START_WELCOME_TEXT
             )
     except Exception as e:
         logging.exception("/start handler error: %s", e)
         try:
-            await message.answer("Xatolik yuz berdi. Qayta urinib ko'ring.")
+            await message.answer(texts.ERROR_TEXT)
         except Exception:
             pass
 
@@ -49,30 +50,30 @@ async def handle_check_sub(callback: CallbackQuery):
         missing = await check_subscription(callback.bot, user_id)
         if missing:
             await callback.answer(
-                "Siz barcha kanallarga obuna bo'lmadingiz!", show_alert=True
+                texts.SUB_NOT_CONFIRMED_ALERT, show_alert=True
             )
             markup = build_subscription_markup(missing)
             try:
                 await callback.message.edit_text(
-                    "Botdan foydalanish uchun quyidagi kanallarga obuna bo'ling:",
+                    texts.SUBSCRIBE_REQUIRED_TEXT,
                     reply_markup=markup,
                 )
             except Exception:
                 pass
         else:
-            await callback.answer("Obuna tasdiqlandi!")
+            await callback.answer(texts.SUB_CONFIRMED_ALERT)
             try:
                 await callback.message.edit_text(
-                    "Obuna muvaffaqiyatli tasdiqlandi! Kino kodini yuboring."
+                    texts.SUB_CONFIRMED_TEXT
                 )
             except Exception:
                 await callback.message.answer(
-                    "Obuna muvaffaqiyatli tasdiqlandi! Kino kodini yuboring."
+                    texts.SUB_CONFIRMED_TEXT
                 )
     except Exception as e:
         logging.exception("check_sub callback error: %s", e)
         try:
-            await callback.answer("Xatolik yuz berdi.", show_alert=True)
+            await callback.answer(texts.ERROR_ALERT_TEXT, show_alert=True)
         except Exception:
             pass
 
@@ -104,7 +105,7 @@ async def handle_movie_code(message: Message):
         if missing:
             markup = build_subscription_markup(missing)
             await message.answer(
-                "Kino olishdan oldin quyidagi kanallarga obuna bo'ling:",
+                texts.SUBSCRIBE_REQUIRED_TEXT,
                 reply_markup=markup,
             )
             return
@@ -115,7 +116,7 @@ async def handle_movie_code(message: Message):
             movie = await db.get_movie(code)
 
         if not movie:
-            await message.answer("Bunday kodli kino topilmadi.")
+            await message.answer(texts.MOVIE_NOT_FOUND_TEXT)
             return
 
         # movie can be dict or tuple/list: (id, code, file_id/msg_id, description)
@@ -128,7 +129,7 @@ async def handle_movie_code(message: Message):
             msg_id = int(msg_id)
         except (ValueError, TypeError):
             logging.error("Invalid message_id for movie %s: %s", code, msg_id)
-            await message.answer("Kino yuklashda xatolik yuz berdi.")
+            await message.answer(texts.MOVIE_LOAD_ERROR_TEXT)
             return
 
         await message.bot.copy_message(
@@ -139,6 +140,6 @@ async def handle_movie_code(message: Message):
     except Exception as e:
         logging.exception("handle_movie_code error: %s", e)
         try:
-            await message.answer("Xatolik yuz berdi. Qayta urinib ko'ring.")
+            await message.answer(texts.ERROR_TEXT)
         except Exception:
             pass
